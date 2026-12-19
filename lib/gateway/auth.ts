@@ -59,3 +59,17 @@ export async function verifyApiKey(token: string | undefined): Promise<AuthInfo 
   if (!record) return undefined;
   return { token, clientId: record.clientId, scopes: record.scopes, extra: { keyName: record.name } };
 }
+
+export type ApiKeySummary = ApiKeyRecord & { id: string };
+
+/** All keys (id = the key's hash; the key itself is never stored). */
+export async function listApiKeys(): Promise<ApiKeySummary[]> {
+  const all = await getStore().hgetall<ApiKeyRecord>(KEYS);
+  return Object.entries(all)
+    .map(([id, r]) => ({ ...r, id }))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function revokeApiKey(id: string): Promise<boolean> {
+  return getStore().hdel(KEYS, id);
+}

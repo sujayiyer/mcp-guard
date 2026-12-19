@@ -1,4 +1,9 @@
-// Stub: implemented in a later milestone (see SPEC.md).
-export default function ServersPage() {
-  return <h1 className="label">Servers</h1>;
+export default function Page() {
+  return (
+    <div className="mx-auto max-w-5xl">
+      <p className="label">servers</p>
+      <h1 className="mt-1 text-xl font-semibold">Servers</h1>
+      <p className="panel mt-4 p-6 text-sm text-muted-foreground">Arrives in M4.</p>
+    </div>
+  );
 }

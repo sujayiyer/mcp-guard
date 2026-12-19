@@ -5,6 +5,14 @@ import { getStore } from "../store";
 export type Decision = "allow" | "deny" | "approval_required";
 export type CallStatus = "ok" | "error" | "blocked" | "pending" | "rate_limited";
 
+export type TraceStepName = "auth" | "policy" | "rate_limit" | "approval" | "proxy" | "output_guard";
+export type TraceStep = {
+  step: TraceStepName;
+  ms: number;
+  outcome: "pass" | "block" | "pending" | "skip" | "error";
+  detail?: string;
+};
+
 export type CallEvent = {
   id: string;
   ts: string;
@@ -20,6 +28,7 @@ export type CallEvent = {
   flags: string[];
   approval_id?: string;
   error?: string;
+  trace?: TraceStep[];
 };
 
 export const EVENTS_STREAM = "mcpguard:events";
@@ -46,5 +55,10 @@ export async function logCallEvent(event: CallEvent): Promise<void> {
 }
 
 export async function recentEvents(count = 50): Promise<CallEvent[]> {
-  return getStore().xrevrange<CallEvent>(EVENTS_STREAM, Math.min(Math.max(count, 1), 200));
+  return getStore().xrevrange<CallEvent>(EVENTS_STREAM, Math.min(Math.max(count, 1), MAX_EVENTS));
+}
+
+/** One event by id (searches the retained stream). */
+export async function findEvent(id: string): Promise<CallEvent | null> {
+  return (await recentEvents(MAX_EVENTS)).find((e) => e.id === id) ?? null;
 }

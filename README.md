@@ -31,6 +31,14 @@ Tools are namespaced by server: `notes.*`, `ops.*` (simulated: nothing real
 happens), `weather.get_forecast`, plus the gateway's own
 `mcpguard.check_approval`. The demo servers only answer the gateway.
 
+## Dashboard
+
+`http://localhost:3000`: overview (live KPIs + event stream), topology (each
+call pulses green / amber / red), approval inbox (`J`/`K` move, `A` approve,
+`D` deny), call trace per event, API keys, and a `⌘K` command palette.
+Visitors see a read-only dashboard; "unlock" with the admin token to act.
+`node scripts/demo-agent.mjs` asks for an email and waits for your approval.
+
 ## Policies and approvals
 
 Every call goes: auth → policy → rate limit → approval → proxy → log.

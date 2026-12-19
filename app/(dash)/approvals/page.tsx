@@ -1,4 +1,13 @@
-// Stub: implemented in a later milestone (see SPEC.md).
+import { ApprovalInbox } from "@/components/ApprovalInbox";
+
 export default function ApprovalsPage() {
-  return <h1 className="label">Approvals</h1>;
+  return (
+    <div className="mx-auto flex max-w-6xl flex-col gap-4">
+      <div>
+        <p className="label">approvals</p>
+        <h1 className="mt-1 text-xl font-semibold">Approval inbox</h1>
+      </div>
+      <ApprovalInbox />
+    </div>
+  );
 }
