@@ -1,3 +1,4 @@
+import { env } from "@/lib/env";
 import { createHash, timingSafeEqual } from "node:crypto";
 
 /**
@@ -10,8 +11,8 @@ const DEV_SECRET = "mcpguard-dev-internal-secret";
 
 /** The secret, or null in production when MCPGUARD_INTERNAL_SECRET is unset. */
 export function internalSecret(): string | null {
-  const env = process.env.MCPGUARD_INTERNAL_SECRET;
-  if (env) return env;
+  const secret = env("MCPGUARD_INTERNAL_SECRET");
+  if (secret) return secret;
   return process.env.NODE_ENV === "production" ? null : DEV_SECRET;
 }
 

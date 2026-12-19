@@ -1,9 +1,10 @@
+import { env } from "@/lib/env";
 // Scheduled re-scan of every server (Vercel cron). Vercel sends Authorization: Bearer $CRON_SECRET.
 import { safeEqual } from "@/lib/gateway/internal";
 import { discoverTools } from "@/lib/gateway/registry";
 
 export async function GET(req: Request) {
-  const secret = process.env.CRON_SECRET;
+  const secret = env("CRON_SECRET");
   const sent = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
   const allowed = secret ? safeEqual(sent, secret) : process.env.NODE_ENV !== "production";
   if (!allowed) return Response.json({ error: "unauthorized" }, { status: 401 });

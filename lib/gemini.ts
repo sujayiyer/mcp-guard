@@ -1,3 +1,4 @@
+import { env } from "@/lib/env";
 import { createHash } from "node:crypto";
 import { getStore } from "./store";
 
@@ -9,12 +10,12 @@ import { getStore } from "./store";
 const API = "https://generativelanguage.googleapis.com/v1beta/models";
 const TIMEOUT_MS = 10_000;
 
-export const geminiEnabled = () => !!(process.env.GEMINI_API_KEY && process.env.GEMINI_MODEL);
+export const geminiEnabled = () => !!(env("GEMINI_API_KEY") && env("GEMINI_MODEL"));
 
 export async function generate(body: unknown): Promise<unknown> {
-  const res = await fetch(`${API}/${encodeURIComponent(process.env.GEMINI_MODEL!)}:generateContent`, {
+  const res = await fetch(`${API}/${encodeURIComponent(env("GEMINI_MODEL")!)}:generateContent`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY! },
+    headers: { "content-type": "application/json", "x-goog-api-key": env("GEMINI_API_KEY")! },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });

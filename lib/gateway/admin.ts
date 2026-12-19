@@ -1,3 +1,4 @@
+import { env } from "@/lib/env";
 import { safeEqual } from "./internal";
 
 /**
@@ -8,7 +9,7 @@ import { safeEqual } from "./internal";
 export const DEV_ADMIN_TOKEN = "mcpguard_dev_admin";
 
 export function adminToken(): string | null {
-  return process.env.ADMIN_TOKEN || (process.env.NODE_ENV === "production" ? null : DEV_ADMIN_TOKEN);
+  return env("ADMIN_TOKEN") || (process.env.NODE_ENV === "production" ? null : DEV_ADMIN_TOKEN);
 }
 
 const bearer = (req: Request) => req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();

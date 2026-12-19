@@ -11,13 +11,13 @@ export default function TopologyPage() {
       <div className="flex items-end justify-between">
         <div>
           <p className="label">topology</p>
-          <h1 className="mt-1 text-xl font-semibold">Clients → MCPGuard → servers → tools</h1>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">Clients → MCPGuard → servers → tools</h1>
         </div>
         <Legend />
       </div>
       <section className="panel overflow-hidden">
         {servers.data && overview.data ? (
-          <TopologyGraph servers={servers.data.servers} events={overview.data.events} />
+          <TopologyGraph servers={servers.data.servers.filter((s) => s.enabled)} events={overview.data.events} />
         ) : (
           <p className="p-10 text-center text-sm text-muted-foreground">{servers.error ?? overview.error ?? "Loading…"}</p>
         )}

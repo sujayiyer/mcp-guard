@@ -1,4 +1,5 @@
 "use client";
+import { GetStarted } from "./GetStarted";
 import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
 import { fmtInt, time } from "@/lib/client/format";
@@ -6,12 +7,10 @@ import type { CallEvent } from "@/lib/gateway/log";
 import { DecisionBadge } from "./DecisionBadge";
 
 /** Live call log. New rows slide in at the top. */
-export function EventStream({ events }: { events: CallEvent[] }) {
+export function EventStream({ events, onDemo }: { events: CallEvent[]; onDemo?: () => void }) {
   if (!events.length) {
     return (
-      <p className="px-4 py-10 text-center text-sm text-muted-foreground">
-        No calls yet. Connect an agent to <code className="text-signal">/api/mcp</code> and make a tool call.
-      </p>
+      <GetStarted onDone={onDemo} />
     );
   }
   return (

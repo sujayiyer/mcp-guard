@@ -78,9 +78,10 @@ export function ApprovalInbox() {
               </button>
             ))}
           </div>
-          <span className="data text-xs text-muted-foreground">J/K move · A approve · D deny</span>
+          
         </div>
         {!items.length && <p className="px-4 py-10 text-center text-sm text-muted-foreground">Inbox zero. Risky calls will queue here.</p>}
+        <p className="flex flex-wrap items-center gap-1.5 border-t border-border px-4 py-2.5 text-[11px] text-muted-foreground"><kbd className="kbd">J</kbd><kbd className="kbd">K</kbd> move <kbd className="kbd ml-2">A</kbd> approve <kbd className="kbd ml-2">D</kbd> deny</p>
         <ul role="listbox" aria-label="Approvals" aria-activedescendant={current ? `apr-${current.id}` : undefined} tabIndex={0}>
           {items.map((a) => (
             <li

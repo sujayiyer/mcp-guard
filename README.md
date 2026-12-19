@@ -109,3 +109,11 @@ Latest run (offline heuristics + default policy, no Gemini):
 
 Caveat: the cases were written alongside the heuristics, so this shows the
 rules work as designed, not how they hold up against unseen attacks.
+
+## Deploy (your own keys)
+
+The repo ships with placeholders only. To deploy on Vercel Hobby (free):
+create a free Upstash Redis database, import the repo in Vercel, and set the
+variables from `.env.example` with your own values (`UPSTASH_*`, `ADMIN_TOKEN`,
+`MCPGUARD_INTERNAL_SECRET`, `CRON_SECRET`; Gemini is optional). Placeholder
+values left as-is are treated as unset.
