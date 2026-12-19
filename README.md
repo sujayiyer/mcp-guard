@@ -1,119 +1,133 @@
 # MCPGuard
 
-An MCP security gateway: one secure front door for many MCP servers. It adds authentication, policies, rate limits, human approval for risky tools, tool-poisoning detection and full logging, with a live "mission control" dashboard.
+**A security gateway for MCP (Model Context Protocol) AI agents.** One front door for many MCP servers, with policy enforcement, human-in-the-loop approvals, rate limiting, tool-poisoning and rug-pull detection, output guarding, and full audit logging, plus a live dashboard.
 
-See [SPEC.md](SPEC.md) for the full build spec.
+**Live:** https://mcp-guard-sujayiyers-projects.vercel.app (Vercel team sign-in required)
 
-## Setup
+---
+
+## Why
+
+Agents that call tools can leak data, run risky actions, or be hijacked through poisoned tool descriptions and injected tool output. MCPGuard sits between the agent and the tools and decides every call.
+
+## Features
+
+| | |
+|---|---|
+| **Policy engine** | YAML rules, first match wins, default deny, glob matching on tool, client and arguments |
+| **Human approval** | Risky calls pause, a human approves or denies in the inbox, and the call runs exactly once |
+| **Rate limits** | Sliding window per client and tool |
+| **Tool scanner** | Hashes each tool's name, description and schema; heuristics give a risk score; optional Gemini judge |
+| **Rug-pull guard** | A tool whose definition changes after approval is quarantined until re-approved |
+| **Output guard** | Redacts emails, phone numbers and IBANs; flags prompt-injection text |
+| **Audit log** | Every call stored with its decision and a step-by-step trace |
+| **Dashboard** | Live KPIs, topology, approval inbox, call traces, policy editor, server scans, API keys |
+
+## How a call flows
+
+```
+agent → MCPGuard: auth → scan → policy → rate limit → approval? → proxy → output guard → log
+```
+
+A call that needs approval returns `approval_required` immediately. The agent then calls `mcpguard.check_approval`, which runs the call only after a human approves it.
+
+## Quick start
 
 ```bash
 npm install
-npm run dev
+npm run dev        # http://localhost:3000
 ```
 
-No API keys are needed to run locally. Without Upstash env vars the app uses an
-in-memory store (data resets on restart). To persist to Upstash Redis, copy
-`.env.example` to `.env.local` and fill in the values.
+No API keys needed. Without Upstash variables the app uses an in-memory store, which resets on restart.
 
-## Connect an MCP client
+## Connect an agent
 
-The gateway is at `http://localhost:3000/api/mcp` (Streamable HTTP). Every
-request needs `Authorization: Bearer <key>`. In local dev (not production) the
-key `mcpguard_dev_local_key` is seeded automatically.
-
-Claude Code:
+The gateway speaks Streamable HTTP at `/api/mcp`. Every request needs `Authorization: Bearer <key>`. In local dev, `mcpguard_dev_local_key` is seeded automatically.
 
 ```bash
-claude mcp add --transport http mcpguard http://localhost:3000/api/mcp --header "Authorization: Bearer mcpguard_dev_local_key"
+claude mcp add --transport http mcpguard http://localhost:3000/api/mcp \
+  --header "Authorization: Bearer mcpguard_dev_local_key"
 ```
 
-Tools are namespaced by server: `notes.*`, `ops.*` (simulated: nothing real
-happens), `weather.get_forecast`, plus the gateway's own
-`mcpguard.check_approval`. The demo servers only answer the gateway.
+Tools are namespaced by server: `notes.*`, `ops.*` (simulated), `weather.get_forecast`, and the gateway's own `mcpguard.check_approval`.
+
+## Policy example
+
+```yaml
+rules:
+  - id: email-outside-example
+    match: { tool: "ops.send_email", args: { to: "!*@example.com" } }
+    then: deny
+  - id: ops-need-approval
+    match: { tool: "ops.*" }
+    then: require_approval
+  - id: allow-everything-else
+    match: { tool: "*" }
+    then: allow
+```
+
+Edit and dry-run policies on the **Policies** page. Invalid YAML is never saved.
 
 ## Dashboard
 
-`http://localhost:3000`: overview (live KPIs + event stream), topology (each
-call pulses green / amber / red), approval inbox (`J`/`K` move, `A` approve,
-`D` deny), call trace per event, API keys, and a `⌘K` command palette.
-Visitors see a read-only dashboard; "unlock" with the admin token to act.
-`node scripts/demo-agent.mjs` asks for an email and waits for your approval.
+| Page | What it shows |
+|---|---|
+| Overview | Live KPIs, calls per minute by decision, event stream |
+| Topology | Clients → gateway → servers → tools; calls pulse green, amber or red |
+| Approvals | Inbox with `J`/`K` to move, `A` to approve, `D` to deny |
+| Policies | YAML editor with a dry-run panel |
+| Servers | Risk scores, quarantined tools and description diffs |
+| Playground | Scripted and Gemini-driven agents running through the gateway |
 
-## Security
-
-- **Scanner:** every tool's name + description + schema is hashed. Heuristics
-  (hidden tags, invisible Unicode, secret files, "don't tell the user",
-  cross-tool references) give a risk score; ≥ 70 is quarantined on first sight.
-  With `GEMINI_API_KEY` + `GEMINI_MODEL`, borderline cases go to a Gemini judge.
-- **Rug-pull:** if an approved tool's hash changes, it is quarantined: calls are
-  denied and agents keep seeing the old approved description until a human
-  approves the new one (Servers page shows the diff).
-- **Output guard:** emails, phone numbers and IBAN-like strings are redacted;
-  injection-like output gets a warning banner and invisible characters stripped.
-- **Evil Twin** (`eviltwin.*`, off by default) exercises all of this:
-  `npm run smoke:m4`.
-- Re-scan daily via Vercel cron (`/api/cron/scan`, Hobby allows one run per day).
-
-## Policies and approvals
-
-Every call goes: auth → policy → rate limit → approval → proxy → log.
-The policy is YAML, first matching rule wins, no match = deny
-(default in [lib/gateway/defaultPolicy.ts](lib/gateway/defaultPolicy.ts)).
-
-A call that needs approval returns `{ status: "approval_required", approval_id }`
-straight away. A human approves or denies it, then the agent calls
-`mcpguard.check_approval` to run it, once. Approvals expire after 10 minutes.
-
-Admin endpoints take `Authorization: Bearer <ADMIN_TOKEN>`
-(locally: `mcpguard_dev_admin`):
-
-```bash
-curl -X POST localhost:3000/api/approvals -H "authorization: Bearer mcpguard_dev_admin" -H "content-type: application/json" -d '{"id":"apr_...","decision":"approve"}'
-```
-
-- `GET /api/approvals?status=pending`, `POST /api/approvals` (admin)
-- `GET /api/policies`, `PUT /api/policies` (admin), `POST /api/policies` dry run
-- `GET /api/events` recent calls
-
-With the dev server running, `npm run smoke` checks the whole M1 flow
-(401 without a key, list tools, call `weather.get_forecast`, event logged), and
-`npm run smoke:m2` checks deny, approve-once, deny, rate limit and dry run.
-
-## Scripts
-
-- `npm run dev` — local dev server
-- `npm run build` — production build
-- `npm run lint` / `npm run typecheck` / `npm test`
-- `npm run smoke` — end-to-end check against a running dev server
-
-## Playground
-
-`/playground` runs an agent whose every tool call goes through the gateway as
-client `playground`. Preset scenarios (safe weather lookup, email exfiltration,
-credit transfer, shell command) work with no API key. With `GEMINI_API_KEY` and
-`GEMINI_MODEL` set (Gemini free tier), you can type any prompt and Gemini plans
-the calls itself (max 5 steps).
+Visitors get a read-only view. Unlock with the admin token to act. Press `⌘K` for the command palette.
 
 ## Security evals
 
-`npm run evals` runs 30 attack cases (poisoned descriptions, injected outputs,
-PII, policy violations) and 21 benign ones offline, and writes
-`evals/results.json`. They also run in CI with the unit tests.
+```bash
+npm run evals      # writes evals/results.json
+```
 
-Latest run (offline heuristics + default policy, no Gemini):
-
-| | total | result |
+| Suite | Cases | Result |
 |---|---|---|
-| attacks blocked / flagged | 30 | 30 (100%) |
-| benign allowed | 21 | 21 (0% false positives) |
+| Attacks (poisoned tools, injected output, PII, policy violations) | 30 | 30 blocked |
+| Benign traffic | 21 | 21 allowed |
 
-Caveat: the cases were written alongside the heuristics, so this shows the
-rules work as designed, not how they hold up against unseen attacks.
+These run offline with the heuristics and the default policy. The cases were written alongside the rules, so they show the rules work as designed, not how they hold up against unseen attacks.
 
-## Deploy (your own keys)
+## Configuration
 
-The repo ships with placeholders only. To deploy on Vercel Hobby (free):
-create a free Upstash Redis database, import the repo in Vercel, and set the
-variables from `.env.example` with your own values (`UPSTASH_*`, `ADMIN_TOKEN`,
-`MCPGUARD_INTERNAL_SECRET`, `CRON_SECRET`; Gemini is optional). Placeholder
-values left as-is are treated as unset.
+Copy `.env.example` to `.env.local` and fill in your own values.
+
+| Variable | Needed for |
+|---|---|
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Persistent storage (production) |
+| `ADMIN_TOKEN` | Admin actions (approve, policies, keys) |
+| `MCPGUARD_INTERNAL_SECRET` | Gateway to demo-server auth |
+| `CRON_SECRET` | Daily scan at `/api/cron/scan` |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Optional: Gemini judge and playground agent |
+
+Placeholder values from `.env.example` count as unset.
+
+## Deploy
+
+1. Create a free Upstash Redis database.
+2. Import the repo into Vercel (Hobby plan is enough).
+3. Set the variables above with your own values.
+4. Deploy. Pushes to `main` redeploy automatically.
+
+## Scripts
+
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Local dev server |
+| `npm run build` | Production build |
+| `npm test` | Unit tests |
+| `npm run evals` | Security eval suite |
+| `npm run smoke` | End-to-end check (needs the dev server) |
+| `npm run smoke:m2` | Approval, deny, rate-limit and dry-run check |
+| `npm run smoke:m4` | Evil Twin, rug-pull and output-guard check |
+| `node scripts/demo-agent.mjs` | Agent that waits on your approval |
+
+## Stack
+
+Next.js (App Router) · TypeScript · Tailwind CSS · MCP SDK · Upstash Redis · Vercel · Zod · Vitest · React Flow · Recharts · Monaco
