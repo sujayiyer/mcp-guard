@@ -13,6 +13,12 @@ export function adminToken(): string | null {
 
 const bearer = (req: Request) => req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
 
+export function isAdminRequest(req: Request): boolean {
+  const expected = adminToken();
+  const sent = bearer(req);
+  return !!expected && !!sent && safeEqual(sent, expected);
+}
+
 /** null if the request is from an admin, otherwise the error response to send. */
 export function requireAdmin(req: Request): Response | null {
   const expected = adminToken();

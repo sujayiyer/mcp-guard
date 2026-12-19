@@ -27,11 +27,11 @@ function Countdown({ until }: { until: number }) {
 /** Linear-style queue. J/K move, A approve, D deny. */
 export function ApprovalInbox() {
   const [filter, setFilter] = useState<"pending" | "all">("pending");
-  const { data, refresh } = usePoll<{ approvals: Approval[] }>(`/api/approvals${filter === "pending" ? "?status=pending" : ""}`, 2500);
+  const { isAdmin, adminFetch, setPromptOpen, token } = useAdmin();
+  const { data, refresh } = usePoll<{ approvals: (Approval & { risk: number | null })[] }>(`/api/approvals${filter === "pending" ? "?status=pending" : ""}`, 2500, token);
   const items = useMemo(() => data?.approvals ?? [], [data]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const { isAdmin, adminFetch, setPromptOpen } = useAdmin();
   // Selection follows the item, not its position, so new arrivals don't move it.
   const index = Math.max(0, items.findIndex((a) => a.id === selectedId));
   const current = items[index];
@@ -109,11 +109,17 @@ export function ApprovalInbox() {
   );
 }
 
-function Detail({ a, onDecide, isAdmin }: { a: Approval; onDecide: (d: "approve" | "deny") => void; isAdmin: boolean }) {
+function Risk({ score }: { score: number | null }) {
+  if (score === null) return <span className="text-muted-foreground">unscanned</span>;
+  const tone = score >= 70 ? "text-deny" : score >= 30 ? "text-pending" : "text-allow";
+  return <span className={tone}>{score}/100</span>;
+}
+
+function Detail({ a, onDecide, isAdmin }: { a: Approval & { risk: number | null }; onDecide: (d: "approve" | "deny") => void; isAdmin: boolean }) {
   const rows: [string, React.ReactNode][] = [
     ["client", a.client],
     ["rule", a.rule],
-    ["risk score", <span key="r" className="text-muted-foreground">— (scanner arrives in M4)</span>],
+    ["tool risk", <Risk key="r" score={a.risk} />],
     ["requested", time(a.created_at)],
     [a.status === "pending" || a.status === "approved" ? "expires in" : "status", a.status === "pending" || a.status === "approved" ? <Countdown key="c" until={a.expires_at} /> : <span key="s" className={tone[a.status]}>{a.status}</span>],
     ["id", a.id],

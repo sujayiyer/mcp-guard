@@ -39,7 +39,7 @@ expect((await check(a.body.approval_id)).body.status === "pending", "check_appro
 expect((await decide(a.body.approval_id, "approve", "wrong-token")).status === 401, "approve without admin token -> 401");
 expect((await decide(a.body.approval_id, "approve")).status === 200, "approve with admin token -> 200");
 const run = await check(a.body.approval_id);
-expect(!run.isError && run.body.simulated === true && run.body.to === "bob@example.com", `check_approval after approve -> ran (${run.body.receipt})`);
+expect(!run.isError && run.body.simulated === true && run.body.to === "[redacted email]", `check_approval after approve -> ran (${run.body.receipt}), email redacted by output guard`);
 const again = await check(a.body.approval_id);
 expect(again.isError && again.body.status === "already_executed", "check_approval again -> already_executed (runs once)");
 expect((await decide(a.body.approval_id, "deny")).status === 409, "deciding an executed approval -> 409");

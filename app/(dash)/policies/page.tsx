@@ -1,9 +1,14 @@
-export default function Page() {
+import { PolicyEditor } from "@/components/PolicyEditor";
+
+export default function PoliciesPage() {
   return (
-    <div className="mx-auto max-w-5xl">
-      <p className="label">policies</p>
-      <h1 className="mt-1 text-xl font-semibold">Policies</h1>
-      <p className="panel mt-4 p-6 text-sm text-muted-foreground">Arrives in M4.</p>
+    <div className="mx-auto flex max-w-7xl flex-col gap-4">
+      <div>
+        <p className="label">policies</p>
+        <h1 className="mt-1 text-xl font-semibold">Policy rules</h1>
+        <p className="mt-1 text-sm text-muted-foreground">First matching rule wins. No match = deny. Invalid YAML is never saved.</p>
+      </div>
+      <PolicyEditor />
     </div>
   );
 }

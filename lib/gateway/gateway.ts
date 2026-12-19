@@ -2,10 +2,12 @@ import { fromJsonSchema, type AuthInfo, type CallToolResult, type JsonSchemaType
 import { z } from "zod";
 import { claimApproval, createApproval, type Approval } from "./approvals";
 import { logCallEvent, newEvent, type CallEvent, type TraceStep } from "./log";
+import { guardText, redactValue } from "./outputGuard";
 import { evaluate, getPolicy, type CallFacts, type Verdict } from "./policy";
 import { proxyToolCall } from "./proxy";
 import { checkRateLimit } from "./ratelimit";
-import { discoverTools, downstreamFor, GATEWAY_NAMESPACE, getServer, parseNamespaced } from "./registry";
+import { discoverTools, downstreamFor, GATEWAY_NAMESPACE, getServer, parseNamespaced, type NamespacedTool } from "./registry";
+import type { ToolRecord } from "./scanner";
 
 /** Per-call pipeline: auth (route) → policy → rate limit → approval → proxy → output guard → log. */
 type Args = Record<string, unknown>;
@@ -42,7 +44,7 @@ async function verdictFor(facts: CallFacts): Promise<Verdict> {
 async function execute(base: Base, origin: string, extra: Extra): Promise<CallToolResult> {
   const { trace } = extra;
   const target = parseNamespaced(base.tool);
-  const server = target && getServer(target.serverId);
+  const server = target && (await getServer(target.serverId));
   if (!target || !server) {
     trace.push({ step: "proxy", ms: 0, outcome: "error", detail: "server not found" });
     await logShortCircuit(base, { decision: "allow", status: "error", error: "server not found", ...extra });
@@ -50,11 +52,16 @@ async function execute(base: Base, origin: string, extra: Extra): Promise<CallTo
   }
   const started = performance.now();
   try {
-    const { result, latencyMs, bytes, estTokens } = await proxyToolCall(downstreamFor(server, origin), target.tool, base.args as Args);
-    trace.push({ step: "proxy", ms: latencyMs, outcome: result.isError ? "error" : "pass", detail: `${server.id} · ${bytes} B · ~${estTokens} tokens` });
-    trace.push({ step: "output_guard", ms: 0, outcome: "skip", detail: "not enabled yet" });
-    await logCallEvent(newEvent({ ...base, decision: "allow", flags: [], ...extra, latency_ms: latencyMs, bytes, est_tokens: estTokens, status: result.isError ? "error" : "ok" }));
-    return result as CallToolResult;
+    const proxied = await proxyToolCall(downstreamFor(server, origin), target.tool, base.args as Args);
+    trace.push({ step: "proxy", ms: proxied.latencyMs, outcome: proxied.result.isError ? "error" : "pass", detail: `${server.id} · ${proxied.bytes} B raw` });
+    const t = performance.now();
+    const guarded = guardResult(proxied.result as CallToolResult);
+    const bytes = Buffer.byteLength(JSON.stringify(guarded.result.content ?? []));
+    const estTokens = Math.ceil(bytes / 4);
+    trace.push({ step: "output_guard", ms: since(t), outcome: guarded.flags.includes("injection_suspected") ? "block" : "pass", detail: guarded.flags.length ? guarded.flags.join(", ") : "clean" });
+    const flags = [...(extra.flags ?? []), ...guarded.flags];
+    await logCallEvent(newEvent({ ...base, decision: "allow", ...extra, flags, latency_ms: proxied.latencyMs, bytes, est_tokens: estTokens, status: proxied.result.isError ? "error" : "ok" }));
+    return guarded.result;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const ms = Math.round(performance.now() - started);
@@ -64,9 +71,33 @@ async function execute(base: Base, origin: string, extra: Extra): Promise<CallTo
   }
 }
 
-export async function handleToolCall(toolName: string, args: Args, auth: AuthInfo | undefined, origin: string): Promise<CallToolResult> {
+/** Run the output guard over every text block (and redact structured content). */
+function guardResult(result: CallToolResult): { result: CallToolResult; flags: string[] } {
+  const flags = new Set<string>();
+  const content = (result.content ?? []).map((c) => {
+    if (c.type !== "text") return c;
+    const g = guardText(c.text);
+    g.flags.forEach((f) => flags.add(f));
+    return { ...c, text: g.text };
+  });
+  const structured = result.structuredContent ? { structuredContent: redactValue(result.structuredContent) } : {};
+  return { result: { ...result, content, ...structured }, flags: [...flags] };
+}
+
+
+const QUARANTINE_REASON = { rug_pull: "its definition changed after approval (possible rug-pull)", high_risk: "its description looks poisoned" } as const;
+
+export async function handleToolCall(toolName: string, args: Args, auth: AuthInfo | undefined, origin: string, scan?: ToolRecord): Promise<CallToolResult> {
   const client = auth?.clientId ?? "anonymous";
   const trace: TraceStep[] = [authStep(auth)];
+
+  if (scan?.status === "quarantined") {
+    const why = QUARANTINE_REASON[scan.reason ?? "high_risk"];
+    const rule = `quarantine (${scan.reason ?? "high_risk"})`;
+    trace.push({ step: "policy", ms: 0, outcome: "block", detail: `${rule} · risk ${scan.risk}` });
+    await logShortCircuit({ client, tool: toolName, args, policy_rule: rule }, { decision: "deny", status: "blocked", flags: ["quarantined"], trace });
+    return json({ status: "denied", rule, message: `${toolName} is quarantined: ${why}. A human must re-approve it in MCPGuard.` }, true);
+  }
 
   let t = performance.now();
   const verdict = await verdictFor({ client, tool: toolName, args });
@@ -152,15 +183,28 @@ export async function registerGatewayTools(server: McpServer, origin: string) {
   );
 
   for (const tool of await discoverTools(origin)) {
+    const exposed = exposedDefinition(tool);
+    if (!exposed) continue;
     server.registerTool(
       tool.name,
       {
         title: tool.title,
-        description: tool.description,
-        inputSchema: fromJsonSchema<Args>(tool.inputSchema as JsonSchemaType),
+        description: exposed.description,
+        inputSchema: fromJsonSchema<Args>(exposed.inputSchema as JsonSchemaType),
         annotations: tool.annotations,
       },
-      (args, ctx) => handleToolCall(tool.name, args ?? {}, ctx.http?.authInfo, origin),
+      (args, ctx) => handleToolCall(tool.name, args ?? {}, ctx.http?.authInfo, origin, tool.scan),
     );
   }
+}
+
+/**
+ * What agents see in tools/list. A quarantined tool shows its last approved
+ * definition (so a changed, possibly poisoned description never reaches the
+ * agent) or is hidden if it was never approved.
+ */
+function exposedDefinition(tool: NamespacedTool): { description?: string; inputSchema: unknown } | null {
+  const scan = tool.scan;
+  if (!scan || scan.status === "approved") return { description: tool.description, inputSchema: tool.inputSchema };
+  return scan.approved ? { description: scan.approved.description, inputSchema: scan.approved.inputSchema } : null;
 }

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { getStore } from "../store";
+import { redactValue } from "./outputGuard";
 
 /** Structured call events (SPEC section 4, step 8). */
 export type Decision = "allow" | "deny" | "approval_required";
@@ -18,7 +19,7 @@ export type CallEvent = {
   ts: string;
   client: string;
   tool: string;
-  args: unknown; // redaction arrives with the output guard (M4)
+  args: unknown; // PII-redacted
   decision: Decision;
   policy_rule: string | null;
   latency_ms: number;
@@ -42,7 +43,7 @@ export function capArgs(args: unknown): unknown {
 }
 
 export function newEvent(fields: Omit<CallEvent, "id" | "ts">): CallEvent {
-  return { id: `evt_${randomUUID()}`, ts: new Date().toISOString(), ...fields, args: capArgs(fields.args) };
+  return { id: `evt_${randomUUID()}`, ts: new Date().toISOString(), ...fields, args: redactValue(capArgs(fields.args)) };
 }
 
 export async function logCallEvent(event: CallEvent): Promise<void> {

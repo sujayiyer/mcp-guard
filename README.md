@@ -39,6 +39,21 @@ call pulses green / amber / red), approval inbox (`J`/`K` move, `A` approve,
 Visitors see a read-only dashboard; "unlock" with the admin token to act.
 `node scripts/demo-agent.mjs` asks for an email and waits for your approval.
 
+## Security
+
+- **Scanner:** every tool's name + description + schema is hashed. Heuristics
+  (hidden tags, invisible Unicode, secret files, "don't tell the user",
+  cross-tool references) give a risk score; ≥ 70 is quarantined on first sight.
+  With `GEMINI_API_KEY` + `GEMINI_MODEL`, borderline cases go to a Gemini judge.
+- **Rug-pull:** if an approved tool's hash changes, it is quarantined: calls are
+  denied and agents keep seeing the old approved description until a human
+  approves the new one (Servers page shows the diff).
+- **Output guard:** emails, phone numbers and IBAN-like strings are redacted;
+  injection-like output gets a warning banner and invisible characters stripped.
+- **Evil Twin** (`eviltwin.*`, off by default) exercises all of this:
+  `npm run smoke:m4`.
+- Re-scan daily via Vercel cron (`/api/cron/scan`, Hobby allows one run per day).
+
 ## Policies and approvals
 
 Every call goes: auth → policy → rate limit → approval → proxy → log.
