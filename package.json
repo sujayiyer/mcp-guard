@@ -9,7 +9,8 @@
     "lint": "eslint",
     "test": "vitest run --passWithNoTests",
     "typecheck": "next typegen && tsc --noEmit",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "smoke:m2": "node scripts/smoke-m2.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
@@ -33,6 +34,7 @@
     "recharts": "^3.11.3",
     "shadcn": "^4.24.1",
     "tw-animate-css": "^1.5.0",
+    "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

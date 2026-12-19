@@ -6,10 +6,12 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 const CLIENT_INFO = { name: "mcpguard-gateway", version: "0.1.0" };
 const CALL_TIMEOUT_MS = 30_000;
 
-/** Open an MCP client to `url`, run `fn`, always close. */
-export async function withDownstream<T>(url: URL, fn: (c: Client) => Promise<T>): Promise<T> {
+export type Downstream = { url: URL; headers?: Record<string, string> };
+
+/** Open an MCP client to a downstream server, run `fn`, always close. */
+export async function withDownstream<T>({ url, headers }: Downstream, fn: (c: Client) => Promise<T>): Promise<T> {
   const client = new Client(CLIENT_INFO);
-  await client.connect(new StreamableHTTPClientTransport(url));
+  await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers } }));
   try {
     return await fn(client);
   } finally {
@@ -28,12 +30,12 @@ export type ProxyResult = {
 export const estimateTokens = (bytes: number) => Math.ceil(bytes / 4);
 
 export async function proxyToolCall(
-  url: URL,
+  target: Downstream,
   tool: string,
   args: Record<string, unknown>,
 ): Promise<ProxyResult> {
   const started = performance.now();
-  const result = (await withDownstream(url, (c) =>
+  const result = (await withDownstream(target, (c) =>
     c.callTool({ name: tool, arguments: args }, undefined, { timeout: CALL_TIMEOUT_MS }),
   )) as CallToolResult;
   const latencyMs = Math.round(performance.now() - started);

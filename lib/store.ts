@@ -8,7 +8,9 @@ import { getRedis } from "./redis";
 export interface Store {
   readonly kind: "redis" | "memory";
   get<T>(key: string): Promise<T | null>;
-  set(key: string, value: unknown): Promise<void>;
+  set(key: string, value: unknown, ttlSeconds?: number): Promise<void>;
+  /** Set only if the key does not exist. True if this call set it (atomic). */
+  setNX(key: string, value: unknown, ttlSeconds: number): Promise<boolean>;
   hget<T>(key: string, field: string): Promise<T | null>;
   hset(key: string, field: string, value: unknown): Promise<void>;
   hgetall<T>(key: string): Promise<Record<string, T>>;
@@ -23,15 +25,26 @@ const clone = <T>(v: T): T => structuredClone(v);
 
 export class MemoryStore implements Store {
   readonly kind = "memory" as const;
-  private kv = new Map<string, unknown>();
+  private kv = new Map<string, { value: unknown; expiresAt: number | null }>();
   private hashes = new Map<string, Map<string, unknown>>();
   private streams = new Map<string, unknown[]>();
 
-  async get<T>(key: string) {
-    return this.kv.has(key) ? clone(this.kv.get(key) as T) : null;
+  private live(key: string) {
+    const e = this.kv.get(key);
+    if (e && e.expiresAt !== null && e.expiresAt <= Date.now()) this.kv.delete(key);
+    return this.kv.get(key);
   }
-  async set(key: string, value: unknown) {
-    this.kv.set(key, clone(value));
+  async get<T>(key: string) {
+    const e = this.live(key);
+    return e ? clone(e.value as T) : null;
+  }
+  async set(key: string, value: unknown, ttlSeconds?: number) {
+    this.kv.set(key, { value: clone(value), expiresAt: ttlSeconds ? Date.now() + ttlSeconds * 1000 : null });
+  }
+  async setNX(key: string, value: unknown, ttlSeconds: number) {
+    if (this.live(key)) return false;
+    await this.set(key, value, ttlSeconds);
+    return true;
   }
   private hash(key: string) {
     if (!this.hashes.has(key)) this.hashes.set(key, new Map());
@@ -75,8 +88,11 @@ export class RedisStore implements Store {
   async get<T>(key: string) {
     return (await this.r.get<T>(key)) ?? null;
   }
-  async set(key: string, value: unknown) {
-    await this.r.set(key, value);
+  async set(key: string, value: unknown, ttlSeconds?: number) {
+    await (ttlSeconds ? this.r.set(key, value, { ex: ttlSeconds }) : this.r.set(key, value));
+  }
+  async setNX(key: string, value: unknown, ttlSeconds: number) {
+    return (await this.r.set(key, value, { nx: true, ex: ttlSeconds })) === "OK";
   }
   async hget<T>(key: string, field: string) {
     return (await this.r.hget<T>(key, field)) ?? null;
@@ -108,7 +124,9 @@ export class RedisStore implements Store {
 const g = globalThis as { __mcpguardStore?: Store };
 
 export function getStore(): Store {
-  if (g.__mcpguardStore) return g.__mcpguardStore;
+  // `instanceof` also drops a store built from an older class after a dev hot reload.
+  const current = g.__mcpguardStore;
+  if (current instanceof MemoryStore || current instanceof RedisStore) return current;
   const redis = getRedis();
   if (!redis) {
     console.warn("[mcpguard] Upstash env not set: using in-memory store.");

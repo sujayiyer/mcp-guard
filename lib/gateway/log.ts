@@ -3,7 +3,7 @@ import { getStore } from "../store";
 
 /** Structured call events (SPEC section 4, step 8). */
 export type Decision = "allow" | "deny" | "approval_required";
-export type CallStatus = "ok" | "error" | "blocked";
+export type CallStatus = "ok" | "error" | "blocked" | "pending" | "rate_limited";
 
 export type CallEvent = {
   id: string;
@@ -18,6 +18,7 @@ export type CallEvent = {
   est_tokens: number;
   status: CallStatus;
   flags: string[];
+  approval_id?: string;
   error?: string;
 };
 

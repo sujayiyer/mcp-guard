@@ -1,5 +1,6 @@
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
-import { withDownstream } from "./proxy";
+import { INTERNAL_HEADER, internalSecret } from "./internal";
+import { withDownstream, type Downstream } from "./proxy";
 
 /** Downstream servers, tool discovery and `server.tool` namespacing. */
 export type DownstreamServer = {
@@ -8,20 +9,26 @@ export type DownstreamServer = {
   /** Absolute URL, or a path resolved against the gateway's own origin. */
   url: string;
   enabled: boolean;
+  /** In-repo server: gets the internal secret header. Never set for third parties. */
+  internal: boolean;
 };
 
 export const BUILTIN_SERVERS: DownstreamServer[] = [
-  { id: "notes", name: "Demo Notes", url: "/api/demo/notes/mcp", enabled: true },
-  { id: "weather", name: "Weather (Open-Meteo)", url: "/api/demo/weather/mcp", enabled: true },
+  { id: "notes", name: "Demo Notes", url: "/api/demo/notes/mcp", enabled: true, internal: true },
+  { id: "ops", name: "Demo Ops (simulated)", url: "/api/demo/ops/mcp", enabled: true, internal: true },
+  { id: "weather", name: "Weather (Open-Meteo)", url: "/api/demo/weather/mcp", enabled: true, internal: true },
 ];
 
 export type NamespacedTool = Tool & { serverId: string; originalName: string };
 
 const SERVER_ID = /^[a-z][a-z0-9_-]{0,31}$/;
+/** Namespace of the gateway's own tools (e.g. mcpguard.check_approval). */
+export const GATEWAY_NAMESPACE = "mcpguard";
 const SEP = ".";
 
 export function toNamespaced(serverId: string, tool: string): string {
   if (!SERVER_ID.test(serverId)) throw new Error(`Invalid server id: ${serverId}`);
+  if (serverId === GATEWAY_NAMESPACE) throw new Error(`Server id "${GATEWAY_NAMESPACE}" is reserved`);
   return `${serverId}${SEP}${tool}`;
 }
 
@@ -37,8 +44,11 @@ export function getServer(id: string): DownstreamServer | undefined {
   return BUILTIN_SERVERS.find((s) => s.id === id && s.enabled);
 }
 
-export function resolveServerUrl(server: DownstreamServer, origin: string): URL {
-  return new URL(server.url, origin);
+/** Where and how to reach a server. The internal secret goes to internal servers only. */
+export function downstreamFor(server: DownstreamServer, origin: string): Downstream {
+  const url = new URL(server.url, origin);
+  const secret = server.internal ? internalSecret() : null;
+  return secret ? { url, headers: { [INTERNAL_HEADER]: secret } } : { url };
 }
 
 // Discovery cache (per origin) so tools/list isn't a fan-out on every request.
@@ -47,7 +57,7 @@ const g = globalThis as { __mcpguardTools?: Map<string, { at: number; tools: Nam
 const cache = (g.__mcpguardTools ??= new Map());
 
 async function listServerTools(server: DownstreamServer, origin: string): Promise<NamespacedTool[]> {
-  const { tools } = await withDownstream(resolveServerUrl(server, origin), (c) => c.listTools());
+  const { tools } = await withDownstream(downstreamFor(server, origin), (c) => c.listTools());
   return tools.map((t) => ({
     ...t,
     name: toNamespaced(server.id, t.name),

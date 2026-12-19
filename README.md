@@ -27,12 +27,34 @@ Claude Code:
 claude mcp add --transport http mcpguard http://localhost:3000/api/mcp --header "Authorization: Bearer mcpguard_dev_local_key"
 ```
 
-Tools are namespaced by server: `notes.list_notes`, `notes.read_note`,
-`notes.create_note`, `notes.delete_note`, `weather.get_forecast`.
-Recent calls: `GET /api/events`.
+Tools are namespaced by server: `notes.*`, `ops.*` (simulated: nothing real
+happens), `weather.get_forecast`, plus the gateway's own
+`mcpguard.check_approval`. The demo servers only answer the gateway.
+
+## Policies and approvals
+
+Every call goes: auth → policy → rate limit → approval → proxy → log.
+The policy is YAML, first matching rule wins, no match = deny
+(default in [lib/gateway/defaultPolicy.ts](lib/gateway/defaultPolicy.ts)).
+
+A call that needs approval returns `{ status: "approval_required", approval_id }`
+straight away. A human approves or denies it, then the agent calls
+`mcpguard.check_approval` to run it, once. Approvals expire after 10 minutes.
+
+Admin endpoints take `Authorization: Bearer <ADMIN_TOKEN>`
+(locally: `mcpguard_dev_admin`):
+
+```bash
+curl -X POST localhost:3000/api/approvals -H "authorization: Bearer mcpguard_dev_admin" -H "content-type: application/json" -d '{"id":"apr_...","decision":"approve"}'
+```
+
+- `GET /api/approvals?status=pending`, `POST /api/approvals` (admin)
+- `GET /api/policies`, `PUT /api/policies` (admin), `POST /api/policies` dry run
+- `GET /api/events` recent calls
 
 With the dev server running, `npm run smoke` checks the whole M1 flow
-(401 without a key, list tools, call `weather.get_forecast`, event logged).
+(401 without a key, list tools, call `weather.get_forecast`, event logged), and
+`npm run smoke:m2` checks deny, approve-once, deny, rate limit and dry run.
 
 ## Scripts
 
