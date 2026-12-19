@@ -85,3 +85,27 @@ With the dev server running, `npm run smoke` checks the whole M1 flow
 - `npm run build` — production build
 - `npm run lint` / `npm run typecheck` / `npm test`
 - `npm run smoke` — end-to-end check against a running dev server
+
+## Playground
+
+`/playground` runs an agent whose every tool call goes through the gateway as
+client `playground`. Preset scenarios (safe weather lookup, email exfiltration,
+credit transfer, shell command) work with no API key. With `GEMINI_API_KEY` and
+`GEMINI_MODEL` set (Gemini free tier), you can type any prompt and Gemini plans
+the calls itself (max 5 steps).
+
+## Security evals
+
+`npm run evals` runs 30 attack cases (poisoned descriptions, injected outputs,
+PII, policy violations) and 21 benign ones offline, and writes
+`evals/results.json`. They also run in CI with the unit tests.
+
+Latest run (offline heuristics + default policy, no Gemini):
+
+| | total | result |
+|---|---|---|
+| attacks blocked / flagged | 30 | 30 (100%) |
+| benign allowed | 21 | 21 (0% false positives) |
+
+Caveat: the cases were written alongside the heuristics, so this shows the
+rules work as designed, not how they hold up against unseen attacks.

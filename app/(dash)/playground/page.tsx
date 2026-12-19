@@ -1,9 +1,14 @@
-export default function Page() {
+import { Playground } from "@/components/Playground";
+
+export default function PlaygroundPage() {
   return (
-    <div className="mx-auto max-w-5xl">
-      <p className="label">playground</p>
-      <h1 className="mt-1 text-xl font-semibold">Playground</h1>
-      <p className="panel mt-4 p-6 text-sm text-muted-foreground">Arrives in M5.</p>
+    <div className="mx-auto flex max-w-4xl flex-col gap-4">
+      <div>
+        <p className="label">playground</p>
+        <h1 className="mt-1 text-xl font-semibold">Agent playground</h1>
+        <p className="mt-1 text-sm text-muted-foreground">Every call goes through the real MCPGuard pipeline as client <span className="data">playground</span>.</p>
+      </div>
+      <Playground />
     </div>
   );
 }
